@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TimoAI — умный помощник</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --user-bubble: #2d4a6b;
+    --bot-bubble: #1e2630; --text: #e6edf3; --muted: #8b949e;
+    --accent: #4facf4; --border: #30363d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+    height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    background: var(--panel); padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .logo { color: var(--accent); font-size: 1.3rem; font-weight: 700; }
+  .sub { color: var(--muted); font-size: .85rem; }
+  #chat {
+    flex: 1; overflow-y: auto; padding: 18px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .msg { max-width: 75%; padding: 10px 14px; border-radius: 14px;
+         white-space: pre-wrap; line-height: 1.5; }
+  .user { align-self: flex-end; background: var(--user-bubble);
+          border-bottom-right-radius: 4px; }
+  .bot  { align-self: flex-start; background: var(--bot-bubble);
+          border-bottom-left-radius: 4px; }
+  .who { font-size: .75rem; color: var(--accent); margin-bottom: 4px; font-weight: 600; }
+  .user .who { color: #8ab4f8; text-align: right; }
+  #chips {
+    display: flex; gap: 8px; padding: 6px 16px; overflow-x: auto;
+  }
+  #chips button {
+    background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 20px; padding: 6px 14px; font-size: .85rem;
+    cursor: pointer; white-space: nowrap; transition: .2s;
+  }
+  #chips button:hover { color: var(--accent); border-color: var(--accent); }
+  #input-bar {
+    background: var(--panel); padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    display: flex; gap: 10px;
+  }
+  #input-bar input {
+    flex: 1; background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); border-radius: 24px; padding: 12px 18px;
+    font-size: 1rem; outline: none;
+  }
+  #input-bar input:focus { border-color: var(--accent); }
+  #input-bar button {
+    background: var(--accent); color: #0d1117; border: none;
+    border-radius: 24px; width: 48px; font-size: 1.2rem;
+    font-weight: bold; cursor: pointer; transition: .2s;
+  }
+  #input-bar button:hover { transform: scale(1.05); }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo">✦ TimoAI</span>
+  <span class="sub">умный помощник по всем предметам</span>
+</header>
+
+<div id="chat"></div>
+
+<div id="chips"></div>
+
+<div id="input-bar">
+  <input id="q" placeholder="Спроси что-нибудь: «метафора», «дискриминант», «2x + 7 = 15»…" autocomplete="off">
+  <button onclick="send()">➤</button>
+</div>
+
+<script>
+// ============ БАЗА ЗНАНИЙ ============
+const RULES = {
+  "безударная гласная": "📖 Русский: Безударная гласная в корне\nПодбери однокоренное слово, где гласная под ударением.\nПример: вода → вóды; трава → трáвы.",
+  "не с глаголом": "📖 Русский: НЕ с глаголами\nПишется раздельно: не знаю, не вижу.\nИсключения: ненавидеть, негодовать, нездоровится.",
+  "не с прилагательным": "📖 Русский: НЕ с прилагательными\nСлитно — если можно заменить синонимом без НЕ (недобрый = злой).\nРаздельно — при противопоставлении с А или словах «вовсе не», «далеко не».",
+  "мягкий знак": "📖 Русский: Ь после шипящих\nСуществительные: ж.р. — пишем (ночь, мышь), м.р. — нет (нож, мяч).\nГлаголы: всегда пишем (пишешь, режь).",
+  "падеж": "📖 Русский: Падежи\nИ.п. (кто? что?) → Р.п. (кого? чего?) → Д.п. (кому? чему?) → В.п. (кого? что?) → Т.п. (кем? чем?) → П.п. (о ком? о чём?, всегда с предлогом).",
+  "разбор слова": "📖 Русский: Разбор по составу\n1) Окончание (измени слово). 2) Основа — всё без окончания.\n3) Корень — общая часть родственных слов. 4) Приставка. 5) Суффикс.",
+  "спряжение": "📖 Русский: Спряжение глаголов\nI: на -еть, -ать, -оть; окончания -ешь, -ет, -ем, -ете, -ут/ют.\nII: на -ить (кроме брить, стелить) + 11 исключений (гнать, держать, смотреть, видеть, дышать, слышать, ненавидеть, зависеть, терпеть, обидеть, вертеть).",
+  "запятая перед как": "📖 Русский: Запятая перед КАК\nСтавится при сравнительном обороте: Он бежал, как ветер.\nНе ставится, если КАК = «в качестве»: Он работал как учитель.",
+  "тире": "📖 Русский: Тире между подлежащим и сказуемым\nСтавится, если оба — существительные в И.п.: Москва — столица России.\nНе ставится при частице НЕ: Жизнь не сказка.",
+  "жи ши": "📖 Русский: ЖИ-ШИ, ЧА-ЩА, ЧУ-ЩУ\nЖИ-ШИ — с И, ЧА-ЩА — с А, ЧУ-ЩУ — с У. Исключений нет.",
+
+  "сюжет": "📚 Литература: Сюжет и композиция\nКомпозиция: экспозиция → завязка → развитие действия → кульминация → развязка → эпилог.",
+  "эпитет": "📚 Литература: Эпитет — образное определение: «золотая осень», «тихая грусть».",
+  "метафора": "📚 Литература: Метафора — скрытое сравнение, перенос свойства: «море слёз», «лес рук».",
+  "сравнение": "📚 Литература: Сравнение — сопоставление с союзами как, словно, будто: «быстр, как молния».",
+  "гипербола": "📚 Литература: Гипербола — преувеличение: «сто лет не виделись».",
+  "жанр": "📚 Литература: Жанры\nРассказ — короткая проза. Повесть — средняя форма. Роман — большая форма.\nБасня — короткая поучительная история. Стихотворение — лирика в стихах.",
+  "анализ стихотворения": "📚 Литература: План анализа стихотворения\n1) Автор, название, год. 2) Тема и идея. 3) Настроение.\n4) Средства выразительности. 5) Размер и рифма. 6) Впечатления.",
+  "характеристика героя": "📚 Литература: План характеристики героя\n1) Имя, роль. 2) Внешность и речь. 3) Характер и поступки.\n4) Отношение автора. 5) Значение героя.",
+
+  "сложение": "🧮 Математика: Сложение\nСкладываем единицы, потом десятки. Если единиц ≥ 10 — переносим 1 в десятки.",
+  "вычитание": "🧮 Математика: Вычитание\nЕсли единиц не хватает — занимаем десяток.",
+  "площадь": "🧮 Математика: Площадь прямоугольника S = a × b. Квадрата: S = a².",
+  "периметр": "🧮 Математика: Периметр прямоугольника P = 2 × (a + b). Квадрата: P = 4a.",
+  "процент": "🧮 Математика: Проценты\nЧтобы найти X% от Y: Y × (X / 100). Пример: 20% от 150 = 30.",
+  "умножение": "🧮 Математика: Умножение\nУмножай поразрядно: 23 × 4 = (20 + 3) × 4 = 80 + 12 = 92.",
+  "дискриминант": "🧮 Математика: Дискриминант\nD = b² − 4ac. D > 0 — два корня, D = 0 — один, D < 0 — корней нет.",
+
+  "сила тяжести": "🔬 Физика: Сила тяжести F = m × g, g ≈ 9,8 м/с².\nМассу в кг умножь на 9,8 — получишь ньютоны (Н).",
+  "сила тока": "🔬 Физика: Сила тока I = q / t. Единица — ампер (А). Закон Ома: I = U / R.",
+  "плотность": "🔬 Физика: Плотность ρ = m / V. Вода: 1000 кг/м³.",
+  "скорость": "🔬 Физика: Равномерное движение: v = s / t.\nРавноускоренное: v = v₀ + at; s = v₀t + at²/2.",
+  "давление": "🔬 Физика: Давление p = F / S. Единица — паскаль (Па). Гидростатическое: p = ρgh.",
+
+  "валентность": "⚗️ Химия: Валентность\nВ бинарных соединениях суммы валентностей равны.\nH — I, O — II, C — IV. Пример: H₂O — водород I, кислород II.",
+  "реакция": "⚗️ Химия: Уравнения реакций\n1) Запиши формулы. 2) Уравняй атомы коэффициентами. 3) Проверь баланс.\nПример: 2H₂ + O₂ → 2H₂O.",
+  "менделеев": "⚗️ Химия: Периодическая система\nНомер элемента = число протонов. Период = число слоёв электронов.\nГруппа = число валентных электронов.",
+
+  "фотосинтез": "🧬 Биология: Фотосинтез\n6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂ (на свету, в хлоропластах).\nСоздаёт органику и кислород.",
+  "клетка": "🧬 Биология: Клетка\nМембрана — защита, цитоплазма — среда, ядро — ДНК, митохондрии — энергия.\nУ растений ещё хлоропласты и вакуоли.",
+  "кровообращение": "🧬 Биология: Дыхание и кровообращение\nДыхание: лёгкие → кислород в кровь → к клеткам.\nКровообращение: большой круг (по телу) и малый (лёгкие).",
+
+  "источник": "🏛️ История: Анализ источника\n1) Автор, время, место. 2) Цель создания. 3) Факты и оценки. 4) Предвзятость. 5) Значение.",
+  "хронология": "🏛️ История: Ключевые даты\nКрещение Руси — 988 г. Куликовская битва — 1380 г.\nОтмена крепостного права — 1861 г. Великая Отечественная — 1941–1945 гг.",
+
+  "климат": "🌍 География: Климат и зоны\nЗависит от широты, близости океана и рельефа.\nЗоны: тундра → тайга → леса → степь → пустыня.",
+  "байкал": "🌍 География: Рельеф и воды России\nСамая длинная река — Лена. Крупнейшее озеро — Байкал (1642 м).\nГоры: Урал, Кавказ (Эльбрус, 5642 м).",
+
+  "алгоритм": "💻 Информатика: Алгоритм решения задачи\n1) Прочитай условие. 2) Определи вход и выход. 3) Разбей на шаги.\n4) Опиши логику. 5) Проверь крайние случаи.",
+  "ошибка": "💻 Информатика: Отладка\n1) Воспроизведи ошибку. 2) Прочитай сообщение об ошибке.\n3) Проверь типы и границы. 4) Выведи промежуточные значения.",
+  "двоичная": "💻 Информатика: Системы счисления\nДвоичная: только 0 и 1.\nПеревод из 10 в 2: дели на 2, остатки записывай снизу вверх. 13 = 1101₂.",
+
+  "present simple": "🇬🇧 Английский: Present Simple\nHe/she/it + глагол с -s (He plays).\nОтрицания и вопросы через do/does: Does he play?",
+  "времена": "🇬🇧 Английский: Основные времена\nPresent Simple — привычки (I work).\nPresent Continuous — сейчас (I am working).\nPast Simple — прошлое. Future Simple — будущее."
+};
+
+const HINTS = ["Дискриминант", "Метафора", "Падежи", "Сила тяжести",
+               "Фотосинтез", "Валентность", "Present Simple", "Двоичная система"];
+
+// ============ МАТЕМАТИКА ============
+function solveMath(text) {
+  const clean = text.replace(/×/g, "*").replace(/÷/g, "/").replace(/,/g, ".").replace(/\^/g, "**");
+  // Только безопасные символы: цифры, скобки, + - * / . x
+  if (!/^[0-9+\-*/().\sx=]*$/i.test(clean)) return null;
+
+  try {
+    if (clean.includes("=")) {
+      // Линейное уравнение: решаем перебором a*x+b=c через сравнение
+      const parts = clean.split("=");
+      const f = (xs) => {
+        // заменяем x на значение и вычисляем
+        let e = parts.join("==").split("==").join("(") + ")";
+        return null;
+      };
+      // Проще: численно найдём x в диапазоне [-1000, 1000]
+      const f1 = buildFn(parts[0]), f2 = buildFn(parts[1]);
+      if (!f1 || !f2) return null;
+      let best = null, bestDiff = Infinity;
+      for (let v = -1000; v <= 1000; v += 0.001) {
+        const d = Math.abs(f1(v) - f2(v));
+        if (d < bestDiff) { bestDiff = d; best = v; }
+        if (d < 1e-6) break;
+      }
+      if (best === null || bestDiff > 0.1) return null;
+      return `Уравнение: ${text}\n✅ Решение: x ≈ ${Math.round(best * 1000) / 1000}`;
+    }
+    const val = Function('"use strict"; return (' + clean.replace(/x/gi, "") + ')')();
+    if (typeof val !== "number" || isNaN(val)) return null;
+    return `Выражение: ${text}\n✅ Результат: ${val}`;
+  } catch (e) { return null; }
+}
+
+function buildFn(expr) {
+  try {
+    const safe = expr.replace(/(\d)\s*x/gi, "$1*x");
+    return new Function("x", '"use strict"; return (' + safe + ')');
+  } catch (e) { return null; }
+}
+
+// ============ ЧАТ ============
+const chat = document.getElementById("chat");
+const input = document.getElementById("q");
+
+function addMsg(who, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  const label = document.createElement("div");
+  label.className = "who";
+  label.textContent = who === "user" ? "Ты" : "TimoAI";
+  const body = document.createElement("div");
+  body.textContent = text;
+  div.appendChild(label);
+  div.appendChild(body);
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function getRule(query) {
+  const q = query.toLowerCase();
+  for (const key in RULES) {
+    if (q.includes(key)) return RULES[key];
+  }
+  return "🤔 Я не нашёл точного правила для этого запроса.\n" +
+         "Попробуй уточнить тему: «безударная гласная», «метафора», «дискриминант», " +
+         "«сила тяжести», «фотосинтез», «Present Simple».\n" +
+         "А ещё я решаю уравнения — напиши «3x + 5 = 14».";
+}
+
+function send(preset) {
+  const query = (preset || input.value).trim();
+  if (!query) return;
+  addMsg("user", query);
+  if (!preset) input.value = "";
+
+  const math = solveMath(query);
+  if (math) {
+    addMsg("bot", math);
+  } else {
+    addMsg("bot", getRule(query));
+  }
+}
+
+// Чипсы-подсказки
+const chipsBar = document.getElementById("chips");
+HINTS.forEach(h => {
+  const b = document.createElement("button");
+  b.textContent = h;
+  b.onclick = () => send(h);
+  chipsBar.appendChild(b);
+});
+
+input.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+
+addMsg("bot", "Привет! Я TimoAI 🤖\nСпрашивай меня по любому предмету: русский, литература, математика, физика, химия, биология, история, география, информатика, английский.\nИли пришли уравнение — например, «2x + 7 = 15».");
+</script>
+
+</body>
+</html>
